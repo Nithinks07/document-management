@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Document Management System</title>
+
+    <style>
+        body {
+            font-family: Arial;
+            padding: 20px;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        button {
+            margin: 5px;
+            padding: 10px;
+            cursor: pointer;
+        }
+
+        input, select {
+            margin: 5px;
+            padding: 5px;
+        }
+
+        table {
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+
+        td, th {
+            border: 1px solid black;
+            padding: 8px;
+        }
+    </style>
+</head>
+
+<body>
+
+<!-- 🔐 LOGIN -->
+<div id="loginPage">
+    <h2>Login</h2>
+
+    <input type="text" id="employeeId" placeholder="Employee ID"><br>
+
+    <select id="role">
+        <option value="HR">HR</option>
+        <option value="EMPLOYEE">EMPLOYEE</option>
+    </select><br>
+
+    <button onclick="login()">Login</button>
+</div>
+
+<!-- 📊 DASHBOARD -->
+<div id="dashboard" class="hidden">
+
+    <h2 id="welcome"></h2>
+
+    <button onclick="showUpload()">Upload Document</button>
+    <button onclick="viewDocuments()">View Documents</button>
+    <button onclick="showSearch()">Search</button>
+    <button onclick="loadExpiry()">Expiring Soon</button>
+    <button onclick="loadAudit()">Audit Logs</button>
+
+    <div id="content"></div>
+</div>
+
+<script>
+
+let employeeId = "";
+let role = "";
+
+// 🔐 LOGIN
+function login() {
+    employeeId = document.getElementById("employeeId").value;
+    role = document.getElementById("role").value;
+
+    document.getElementById("loginPage").classList.add("hidden");
+    document.getElementById("dashboard").classList.remove("hidden");
+
+    document.getElementById("welcome").innerText =
+        "Welcome " + employeeId + " (" + role + ")";
+}
+
+// ================= UPLOAD =================
+
+function showUpload() {
+
+    let employeeField = "";
+
+    if (role === "EMPLOYEE") {
+        employeeField = `<input value="${employeeId}" disabled>`;
+    } else {
+        employeeField = `<input id="uploadEmpId" placeholder="Employee ID">`;
+    }
+
+    document.getElementById("content").innerHTML = `
+        <h3>Upload Document</h3>
+
+        <input type="file" id="file"><br>
+
+<select id="type">
+    <option value="OTHER">Resume</option>
+    <option value="PAYSLIP">Salary Slip</option> 
+    <option value="ID_PROOF">ID Proof</option>
+    <option value="CONTRACT">Contract</option>
+    <option value="CERTIFICATE">Certificate</option>
+</select><br>
+
+        Employee ID: ${employeeField}<br>
+
+        <button onclick="upload()">Upload</button>
+
+        <p id="uploadMsg"></p>
+    `;
+}
+
+function upload() {
+
+    let file = document.getElementById("file").files[0];
+    let type = document.getElementById("type").value;
+
+    let empId = role === "EMPLOYEE"
+        ? employeeId
+        : document.getElementById("uploadEmpId").value;
+
+    let formData = new FormData();
+    formData.append("file", file);
+    formData.append("employeeId", empId);
+    formData.append("role", role);
+    formData.append("requesterId", employeeId);
+    formData.append("performedBy", employeeId);
+    formData.append("type", type);
+
+    fetch("http://localhost:8080/documents/upload", {
+        method: "POST",
+        body: formData
+    })
+    .then(res => res.text())
+    .then(msg => {
+        document.getElementById("uploadMsg").innerText = msg;
+    })
+    .catch(() => {
+        document.getElementById("uploadMsg").innerText = "Upload failed";
+    });
+}
+
+// ================= VIEW DOCUMENTS =================
+
+function viewDocuments() {
+
+    let url = "";
+
+    if (role === "EMPLOYEE") {
+        url = `http://localhost:8080/documents/employee/${employeeId}`;
+    } else {
+        url = `http://localhost:8080/documents/all/${employeeId}`;
+    }
+
+    fetch(url)
+    .then(res => {
+        if (!res.ok) throw new Error("API error");
+        return res.json();
+    })
+    .then(data => {
+
+        console.log("API DATA:", data); // DEBUG
+
+        let html = `
+            <h3>Documents</h3>
+            <table>
+                <tr>
+                    <th>Employee ID</th>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Version</th>
+                    <th>File</th>
+                    <th>Action</th>
+                </tr>
+        `;
+
+        data.forEach(doc => {
+
+            let empId = doc.empId;
+            let name = doc.name;
+            let type = doc.documentType;
+            let version = doc.version;
+            let file = doc.filePath;
+            let id = doc.id;
+
+            html += `
+                <tr>
+                    <td>${empId}</td>
+                    <td>${name}</td>
+                    <td>${type}</td>
+                    <td>${version}</td>
+                    <td>${file}</td>
+                    <td>
+                        <button onclick="downloadFile('${doc.id}')">
+                            Download
+                        </button>
+                    </td>
+                </tr>
+            `;
+        });
+
+        html += "</table>";
+
+        document.getElementById("content").innerHTML = html;
+    })
+    .catch(err => {
+        console.error(err);
+        document.getElementById("content").innerHTML = "Failed to load documents";
+    });
+}
+
+// ================= DOWNLOAD =================
+
+function downloadFile(id) {
+    window.open(`http://localhost:8080/documents/download/${id}?requesterId=${encodeURIComponent(employeeId)}`);
+}
+
+// ================= SEARCH =================
+
+function showSearch() {
+    document.getElementById("content").innerHTML = `
+        <h3>Search</h3>
+        <input id="keyword" placeholder="Enter keyword">
+        <button onclick="search()">Search</button>
+        <div id="results"></div>
+    `;
+}
+
+function search() {
+
+    let keyword = document.getElementById("keyword").value; // ✅ FIXED
+
+    fetch(`http://localhost:8080/documents/search?keyword=${encodeURIComponent(keyword)}&role=${encodeURIComponent(role)}&requesterId=${encodeURIComponent(employeeId)}`)
+    .then(res => res.json())
+    .then(data => {
+
+        console.log("Search data:", data); // debug
+
+        let html = "<h3>Search Results</h3>";
+
+        if (data.length === 0) {
+            html += "<p>No results found</p>";
+        }
+
+        data.forEach(doc => {
+            html += `
+                <p>
+                    ${doc.name} (${doc.documentType}) - v${doc.version}
+                    <button onclick="downloadFile('${doc.id}')">Download</button>
+                </p>
+            `;
+        });
+
+        document.getElementById("results").innerHTML = html; // ✅ better UX
+    })
+    .catch(err => {
+        console.error(err);
+        document.getElementById("results").innerHTML = "Search failed";
+    });
+}
+
+// ================= EXPIRY =================
+
+function loadExpiry() {
+
+    fetch(`http://localhost:8080/documents/expiry?role=${encodeURIComponent(role)}&requesterId=${encodeURIComponent(employeeId)}`)
+    .then(res => res.json())
+    .then(data => {
+
+        let html = `
+            <h3>Expiring Soon</h3>
+            <table>
+                <tr>
+                    <th>Employee ID</th>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Expiry Date</th>
+                    <th>Minutes Left</th>
+                </tr>
+        `;
+
+        data.forEach(doc => {
+
+            let empId = doc.employeeId || "N/A";
+            let name = doc.name || "N/A";
+            let type = doc.documentType || "N/A";
+            let expiryDate = new Date(doc.expiryAt);
+            let today = Date.now();
+            let expiry = doc.expiryAt;
+            let diff = Math.abs(Math.ceil((expiry - today) / (1000 * 60)));
+
+            html += `
+                <tr>
+                    <td>${empId}</td>
+                    <td>${name}</td>
+                    <td>${type}</td>
+                    <td>${expiryDate.toLocaleDateString()}</td>
+                    <td>${diff}</td>
+                </tr>
+            `;
+        });
+
+        html += "</table>";
+
+        document.getElementById("content").innerHTML = html;
+    })
+    .catch(() => {
+        document.getElementById("content").innerHTML = "Failed to load expiry data";
+    });
+}
+
+// ================= AUDIT =================
+
+function loadAudit() {
+
+    fetch(`http://localhost:8080/documents/audit?role=${encodeURIComponent(role)}&requesterId=${encodeURIComponent(employeeId)}`)
+    .then(res => {
+        if (!res.ok) throw new Error("API failed");
+        return res.json();
+    })
+    .then(data => {
+
+        if (!data || data.length === 0) {
+            document.getElementById("content").innerHTML = "No audit logs found";
+            return;
+        }
+
+        let html = `
+            <h3>Audit Logs</h3>
+            <table border="1">
+                <tr>
+                    <th>Action</th>
+                    <th>Document ID</th>
+                    <th>Employee ID</th>
+                    <th>Performed By</th>
+                    <th>Time</th>
+                </tr>
+        `;
+
+        data.forEach(log => {
+            html += `
+                <tr>
+                    <td>${log.action}</td>
+                    <td>${log.documentId}</td>
+                    <td>${log.employeeId}</td>
+                    <td>${log.performedBy}</td>
+                    <td>${log.timestamp}</td>
+                </tr>
+            `;
+        });
+
+        html += "</table>";
+
+        document.getElementById("content").innerHTML = html;
+    })
+    .catch(err => {
+        console.error(err);
+        document.getElementById("content").innerHTML = "Failed to load audit logs";
+    });
+}
+
+</script>
+
+</body>
+</html>
